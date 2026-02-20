@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spotube Web Architecture</title>
+    <style>
+        :root {
+            --bg-base: #121212;
+            --bg-surface: #181818;
+            --bg-elevated: #282828;
+            --text-primary: #ffffff;
+            --text-secondary: #b3b3b3;
+            --spotify-green: #1DB954;
+            --youtube-red: #FF0000;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', sans-serif;
+            background-color: var(--bg-base);
+            color: var(--text-primary);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        /* --- SETTINGS & SEARCH HEADER --- */
+        header {
+            background-color: var(--bg-surface);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 15px;
+            border-bottom: 1px solid var(--bg-elevated);
+        }
+
+        .api-setup {
+            display: flex;
+            gap: 10px;
+            background: var(--bg-elevated);
+            padding: 15px;
+            border-radius: 10px;
+            width: 100%;
+            max-width: 700px;
+            box-sizing: border-box;
+        }
+
+        .api-setup input {
+            flex: 1;
+            padding: 8px;
+            border-radius: 5px;
+            border: 1px solid #444;
+            background: #111;
+            color: white;
+        }
+
+        .search-container {
+            display: flex;
+            gap: 10px;
+            width: 100%;
+            max-width: 700px;
+        }
+
+        .search-container input, select {
+            padding: 12px;
+            border-radius: 20px;
+            border: none;
+            background-color: var(--bg-elevated);
+            color: white;
+        }
+
+        #search-input { flex-grow: 1; }
+
+        button {
+            background-color: var(--spotify-green);
+            color: #000;
+            font-weight: bold;
+            border: none;
+            border-radius: 20px;
+            padding: 10px 20px;
+            cursor: pointer;
+        }
+        button:hover { transform: scale(1.05); }
+
+        /* --- RESULTS --- */
+        main {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 20px;
+            padding-bottom: 120px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #results-container { width: 100%; max-width: 700px; display: flex; flex-direction: column; gap: 10px; }
+
+        .track-row {
+            display: flex;
+            align-items: center;
+            background-color: var(--bg-surface);
+            padding: 10px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .track-row:hover { background-color: var(--bg-elevated); }
+        .track-art { width: 50px; height: 50px; border-radius: 4px; margin-right: 15px; }
+        .track-info { flex-grow: 1; }
+        .track-title { font-weight: bold; }
+        .track-artist { color: var(--text-secondary); font-size: 13px; }
+
+        /* --- PLAYER BAR --- */
+        footer {
+            position: fixed;
+            bottom: 0; width: 100%;
+            background-color: var(--bg-surface);
+            border-top: 1px solid var(--bg-elevated);
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-sizing: border-box;
+        }
+
+        .np-wrapper { display: flex; align-items: center; width: 30%; }
+        .np-art { width: 60px; height: 60px; border-radius: 5px; margin-right: 15px; display: none; }
+        .np-title { font-weight: bold; font-size: 14px; }
+        .np-artist { color: var(--text-secondary); font-size: 12px; }
+        
+        .source-badge {
+            background: var(--youtube-red); color: white; font-size: 10px; 
+            padding: 2px 6px; border-radius: 4px; margin-top: 5px; display: inline-block;
+        }
+
+        .player-controls { width: 40%; display: flex; flex-direction: column; align-items: center; }
+        .play-btn { background: white; color: black; border-radius: 50%; width: 45px; height: 45px; font-size: 20px; display: flex; align-items: center; justify-content: center; }
+        .progress-bar-container { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 12px; color: var(--text-secondary); margin-top: 10px;}
+        input { flex-grow: 1; accent-color: var(--spotify-green); }
+
+        #status-msg { margin-top: 10px; color: var(--spotify-green); font-size: 14px; font-weight: bold; }
+        .error-msg { color: #ff5555 !important; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h2>Spotify Metadata + YouTube Audio</h2>
+        
+        <div class="api-setup">
+            <input type="text" id="spotify-client" placeholder="Spotify Client ID">
+            <input type="password" id="spotify-secret" placeholder="Spotify Client Secret">
+            <button onclick="saveSpotifyKeys()">Save Keys</button>
+        </div>
+
+        <div class="search-container">
+            <input type="text" id="search-input" placeholder="Search Spotify..." onkeypress="if(event.key === 'Enter') searchSpotify()">
+            
+            <!-- YouTube/Piped Audio Extractors -->
+            <select id="piped-instance">
+                <option value="https://pipedapi.kavin.rocks">Audio Source: Kavin.rocks</option>
+                <option value="https://pipedapi.tokhmi.xyz">Audio Source: Tokhmi.xyz</option>
+                <option value="https://api.piped.projectsegfau.lt">Audio Source: Segfau.lt</option>
+            </select>
+            
+            <button onclick="searchSpotify()">Search</button>
+        </div>
+        <div id="status-msg">Enter your Spotify API keys above to start.</div>
+    </header>
+
+    <main>
+        <div id="results-container"></div>
+    </main>
+
+    <footer>
+        <div class="np-wrapper">
+            <img id="np-art" class="np-art" src="">
+            <div>
+                <div id="np-title">Ready</div>
+                <div id="np-artist"></div>
+                <div id="np-source" class="source-badge" style="display: none;">YouTube Stream</div>
+            </div>
+        </div>
+
+        <div class="player-controls">
+            <button id="play-pause-btn" class="play-btn" onclick="togglePlay()">▶</button>
+            <div class="progress-bar-container">
+                <span id="time-current">0:00</span>
+                <input type="range" id="progress-bar" value="0" min="0" max="100" step="1">
+                <span id="time-duration">0:00</span>
+            </div>
+        </div>
+        <div style="width: 30%;"></div>
+    </footer>
+
+    <!-- Standard HTML5 Audio Element -->
+    <audio id="audio-player"></audio>
+
+    <script>
+        const audioEl = document.getElementById('audio-player');
+        const statusMsg = document.getElementById('status-msg');
+        const resultsContainer = document.getElementById('results-container');
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const progressBar = document.getElementById('progress-bar');
+        
+        let spotifyAccessToken = "";
+
+        // --- 1. SETUP SPOTIFY KEYS ---
+        window.onload = () => {
+            if (localStorage.getItem('spotify_client')) {
+                document.getElementById('spotify-client').value = localStorage.getItem('spotify_client');
+                document.getElementById('spotify-secret').value = localStorage.getItem('spotify_secret');
+                statusMsg.innerText = "Keys loaded. Ready to search!";
+                authenticateSpotify();
+            }
+        };
+
+        function saveSpotifyKeys() {
+            localStorage.setItem('spotify_client', document.getElementById('spotify-client').value.trim());
+            localStorage.setItem('spotify_secret', document.getElementById('spotify-secret').value.trim());
+            authenticateSpotify();
+        }
+
+        // --- 2. AUTHENTICATE SPOTIFY (CORS Bypassed) ---
+        async function authenticateSpotify() {
+            const clientId = localStorage.getItem('spotify_client');
+            const clientSecret = localStorage.getItem('spotify_secret');
+            if (!clientId || !clientSecret) return;
+
+            statusMsg.className = "";
+            statusMsg.innerText = "Authenticating with Spotify...";
+
+            // We use corsproxy.io because Spotify blocks browser-based token generation
+            const authString = btoa(`${clientId}:${clientSecret}`);
+            const tokenUrl = `https://corsproxy.io/?${encodeURIComponent('https://accounts.spotify.com/api/token')}`;
+
+            try {
+                const response = await fetch(tokenUrl, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'Authorization': `Basic ${authString}`
+                    },
+                    body: 'grant_type=client_credentials'
+                });
+
+                const data = await response.json();
+                if (data.access_token) {
+                    spotifyAccessToken = data.access_token;
+                    statusMsg.innerText = "Spotify Authenticated! You can now search.";
+                } else {
+                    statusMsg.className = "error-msg";
+                    statusMsg.innerText = "Auth failed. Check your Client ID and Secret.";
+                }
+            } catch (err) {
+                statusMsg.className = "error-msg";
+                statusMsg.innerText = "CORS Proxy failed to get Spotify token. Try again later.";
+            }
+        }
+
+        // --- 3. SEARCH SPOTIFY METADATA ---
+        async function searchSpotify() {
+            const query = document.getElementById('search-input').value.trim();
+            if (!query) return;
+            if (!spotifyAccessToken) {
+                alert("Please save your Spotify API keys first!");
+                return;
+            }
+
+            statusMsg.className = "";
+            statusMsg.innerText = "Searching Spotify...";
+            resultsContainer.innerHTML = "";
+
+            try {
+                const res = await fetch(`https://api.spotify.com/v1/search?q=${encodeURIComponent(query)}&type=track&limit=15`, {
+                    headers: { 'Authorization': `Bearer ${spotifyAccessToken}` }
+                });
+                
+                const data = await res.json();
+                const tracks = data.tracks.items;
+
+                if (tracks.length === 0) {
+                    statusMsg.innerText = "No results found on Spotify.";
+                    return;
+                }
+
+                statusMsg.innerText = `Found ${tracks.length} official tracks on Spotify.`;
+                
+                tracks.forEach(track => {
+                    const title = track.name;
+                    const artist = track.artists.map(a => a.name).join(', ');
+                    const art = track.album.images.length > 0 ? track.album.images.url : 'https://via.placeholder.com/50';
+                    
+                    const div = document.createElement('div');
+                    div.className = 'track-row';
+                    div.innerHTML = `
+                        <img src="${art}" class="track-art">
+                        <div class="track-info">
+                            <div class="track-title">${title}</div>
+                            <div class="track-artist">${artist}</div>
+                        </div>
+                    `;
+                    // When clicked, send Spotify metadata to the Audio Matcher
+                    div.onclick = () => matchAndPlayAudio(title, artist, art);
+                    resultsContainer.appendChild(div);
+                });
+
+            } catch (err) {
+                statusMsg.className = "error-msg";
+                statusMsg.innerText = "Error searching Spotify.";
+                console.error(err);
+            }
+        }
+
+        // --- 4. THE "SPOTUBE" MATCHING ENGINE (YouTube/Piped Audio) ---
+        async function matchAndPlayAudio(title, artist, artUrl) {
+            const pipedApi = document.getElementById('piped-instance').value;
+            statusMsg.className = "";
+            statusMsg.innerText = `Searching YouTube for audio: ${title} - ${artist}...`;
+
+            // Update UI with Spotify Metadata immediately
+            document.getElementById('np-title').innerText = title;
+            document.getElementById('np-artist').innerText = artist;
+            document.getElementById('np-art').src = artUrl;
+            document.getElementById('np-art').style.display = "block";
+            document.getElementById('np-source').style.display = "none";
+
+            try {
+                // Step 1: Search Piped (YouTube) for the song
+                const searchQuery = encodeURIComponent(`${title} ${artist} audio`);
+                const searchRes = await fetch(`${pipedApi}/search?q=${searchQuery}&filter=music_songs`);
+                const searchData = await searchRes.json();
+
+                if (!searchData.items || searchData.items.length === 0) {
+                    throw new Error("No matching audio found on YouTube.");
+                }
+
+                // Get the video ID of the first match (usually the official audio)
+                // URL looks like: /watch?v=VIDEO_ID
+                const videoUrl = searchData.items.url; 
+                const videoId = videoUrl.split('?v=');
+
+                statusMsg.innerText = `Extracting audio stream...`;
+
+                // Step 2: Fetch the raw media streams for that video
+                const streamRes = await fetch(`${pipedApi}/streams/${videoId}`);
+                const streamData = await streamRes.json();
+
+                // Step 3: Filter for M4A/WEBM Audio-only streams and get the highest quality
+                const audioStreams = streamData.audioStreams;
+                if (!audioStreams || audioStreams.length === 0) {
+                    throw new Error("YouTube blocked the audio extraction.");
+                }
+
+                // Sort streams by bitrate (highest first)
+                audioStreams.sort((a, b) => b.bitrate - a.bitrate);
+                const bestStreamUrl = audioStreams.url;
+
+                // Step 4: Play it!
+                statusMsg.innerText = "Playing!";
+                document.getElementById('np-source').style.display = "inline-block";
+                
+                audioEl.src = bestStreamUrl;
+                audioEl.play();
+                playPauseBtn.innerHTML = "⏸";
+
+            } catch (err) {
+                statusMsg.className = "error-msg";
+                statusMsg.innerText = err.message || "Failed to extract YouTube audio. Try changing the Audio Source in the dropdown.";
+                console.error(err);
+            }
+        }
+
+        // --- 5. PLAYER CONTROLS ---
+        function togglePlay() {
+            if (!audioEl.src) return;
+            if (audioEl.paused) {
+                audioEl.play();
+                playPauseBtn.innerHTML = "⏸";
+            } else {
+                audioEl.pause();
+                playPauseBtn.innerHTML = "▶";
+            }
+        }
+
+        audioEl.addEventListener('timeupdate', () => {
+            if (!audioEl.duration) return;
+            progressBar.max = audioEl.duration;
+            progressBar.value = audioEl.currentTime;
+            document.getElementById('time-current').innerText = formatTime(audioEl.currentTime);
+            document.getElementById('time-duration').innerText = formatTime(audioEl.duration);
+        });
+
+        progressBar.addEventListener('input', () => {
+            audioEl.currentTime = progressBar.value;
+        });
+
+        audioEl.addEventListener('ended', () => {
+            playPauseBtn.innerHTML = "▶";
+        });
+
+        function formatTime(seconds) {
+            if (isNaN(seconds)) return "0:00";
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+    </script>
+</body>
+</html>
